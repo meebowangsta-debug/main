@@ -27,8 +27,15 @@
       count++;
     });
     for(const [i,rows] of savedRows)for(const row of rows){
-      const b=append(list,'button','#'+(i+1)+' ↗ '+row.point.join(', ')+' m · '+(row.confirmed?'已確認 Confirmed':'待討論 Open')+(row.note?' · '+row.note:''));
+      const group=append(list,'div','','addedSuggestion');
+      const b=append(group,'button','#'+(i+1)+' ↗ '+row.point.join(', ')+' m · '+(row.confirmed?'已確認 Confirmed':'待討論 Open')+(row.note?' · '+row.note:''));
       b.onclick=()=>{if(!busy&&!savingOutlet)load(i)};
+      const remove=append(group,'button','刪除移位 · Delete move');
+      remove.setAttribute('aria-label','刪除移位 · Delete move #'+(i+1)+' ↗ '+row.point.join(', '));
+      remove.onclick=()=>{
+        if(busy||savingOutlet)return;
+        if(confirm('刪除插座 #'+(i+1)+' 的移位建議及其回覆？ · Delete this move to '+row.point.join(', ')+' m and its replies?'))submit({type:'delete',parent:row.id},i);
+      };
       count++;
     }
     el('savedCount').textContent='('+count+')';
@@ -79,9 +86,6 @@
       const card=append(host,'article','');
       append(card,'small',(t.confirmed?'已確認 · Confirmed':'待討論 · Open')+' · '+new Date(t.time).toLocaleString());
       if(t.point) append(card,'p','建議移位 · Move ↗ ('+t.point.join(', ')+' m)');
-      if(t.point)append(card,'button','刪除移位 · Delete move').onclick=()=>{
-        if(confirm('刪除此移位建議及其回覆？ · Delete this move and its replies?'))submit({type:'delete',parent:t.id});
-      };
       if(t.note) append(card,'p',t.note);
       t.replies.forEach(r=>append(card,'p','↳ '+r.note,'reply'));
       const input=append(card,'textarea','');input.rows=1;input.maxLength=1200;input.placeholder='回覆 · Reply';input.setAttribute('aria-label',input.placeholder);
@@ -91,7 +95,7 @@
     }
     draw();
   }
-  const url=()=>'/api/reviews?outlet='+(active+1);
+  const url=(index=active)=>'/api/reviews?outlet='+(index+1);
   async function load(index) {
     drafts.set(active,{note:note.value,pin});active=index;select.value=index;
     const saved=drafts.get(index);note.value=saved?.note||'';pin=saved?.pin||null;picking=false;
@@ -103,22 +107,24 @@
     } catch {if(ticket===generation)message('無法讀取留言 · Could not load. Reopen to retry.')}
   }
   function open(i) {refreshMoves();keys={};if(!dialog.open)dialog.showModal();load(i)}
-  async function submit(data) {
+  async function submit(data,index=active) {
     if(busy)return;
     const payload={...data,id:crypto.randomUUID()};
-    busy=true;++generation;select.disabled=true;el('saveNote').disabled=true;el('saveMove').disabled=true;message('儲存中 · Saving…');
+    busy=true;if(index===active)++generation;select.disabled=true;el('saveNote').disabled=true;el('saveMove').disabled=true;message('儲存中 · Saving…');
     try {
       let response;
       for(let i=0;i<3;i++) {
-        response=await fetch(url(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+        response=await fetch(url(index),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
         if(response.status!==409)break;
       }
       if(!response.ok)throw Error();
-      threads=await response.json();
-      updateOutletMoves(active,threads);
+      const rows=await response.json();
+      if(index===active)threads=rows;
+      updateOutletMoves(index,rows);
       if(data.type==='new'){pin=null;note.value='';picking=false}
       if(data.type==='reply')replyDrafts.delete(data.parent);
-      render();message('已儲存 · Saved');
+      if(index===active)render();
+      message(data.type==='delete'?'已刪除移位 · Move deleted.':'已儲存 · Saved');
     } catch {message('儲存未確認 · Save unconfirmed. Reopen to check before retrying.')}
     finally {busy=false;select.disabled=false;el('saveNote').disabled=false;draw()}
   }
