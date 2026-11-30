@@ -123,9 +123,10 @@ document.querySelector('#export').onclick=()=>{let bin=new Float32Array([...pos,
 <link rel="stylesheet" href="review.css">
 <dialog id="review" aria-labelledby="reviewTitle">
 <div class="reviewHead"><h2 id="reviewTitle">插座意見 <span>Outlet review</span></h2><button id="dismiss" aria-label="Close 關閉">✕</button></div>
+<details id="savedMoves" open><summary>已儲存的移位建議 · Saved moves <span id="savedCount"></span></summary><div id="savedList">讀取中 · Loading…</div></details>
 <div class="reviewGrid"><section><label for="outletChoice">選擇插座 · Select outlet</label><select id="outletChoice"></select>
 <svg id="plan" viewBox="-.5 -.5 13.6 11" aria-label="Outlet floor plan 平面圖"></svg>
 <p id="mapHint"></p><button id="pick">建議移位 · Suggest a move</button> <button id="clearPin" hidden>取消移位 · Clear pin</button>
-</section><section><label for="newNote">留言 · Comment</label><textarea id="newNote" maxlength="1200" rows="3"></textarea>
+<details id="addPanel"><summary>新增插座 · Add outlet</summary><p>點選牆邊的室內側 · Tap the room side of a wall.</p><label>高度 · Height (cm) <input id="addHeight" type="number" min="10" max="250" value="30"></label><button id="placeNew">選擇位置 · Pick location</button> <button id="saveNew" disabled>儲存新插座 · Save outlet</button></details></section><section><label for="newNote">留言 · Comment</label><textarea id="newNote" maxlength="1200" rows="3"></textarea>
 <button class="primary" id="saveNote">送出 · Post</button><p role="status" id="feedback"></p><div id="threads"></div></section></div>
 </dialog><script src="moves.js"></script><script src="review.js"></script></html>

@@ -2,11 +2,27 @@
   const el = id => document.getElementById(id);
   const dialog = el('review'), plan = el('plan'), select = el('outletChoice'), note = el('newNote');
   const words = {'Power outlet':'一般插座','Fridge · emergency':'冰箱緊急電源','Bidet seat':'免治馬桶','Vanity':'洗手台','Washer':'洗衣機','Water heater · emergency':'熱水器緊急電源','Oven':'烤箱','Range hood':'抽油煙機','Countertop':'檯面','Water purifier':'淨水器','Dishwasher':'洗碗機','Balcony':'陽台'};
-  outlets.forEach((o,i) => {
+  function syncChoices(){outlets.slice(select.options.length).forEach((o,j) => {
+    const i=select.options.length;
     const name = o[4] || 'Power outlet';
     select.add(new Option('#'+String(i+1).padStart(2,'0')+' · '+words[name]+' / '+name,i));
-  });
+  })}
+  syncChoices();window.addEventListener('layoutupdated',syncChoices);
   let active=0, threads=[], pin=null, picking=false, busy=false, generation=0;
+  let adding=false,newOutlet=null,savingOutlet=false;
+  function overview(){
+    const list=el('savedList');list.replaceChildren();
+    let count=0;
+    for(const [i,rows] of savedRows)for(const row of rows){
+      const b=append(list,'button','#'+(i+1)+' ↗ '+row.point.join(', ')+' m · '+(row.confirmed?'已確認 Confirmed':'待討論 Open')+(row.note?' · '+row.note:''));
+      b.onclick=()=>{if(!busy&&!savingOutlet)load(i)};
+      count++;
+    }
+    el('savedCount').textContent='('+count+')';
+    if(!count)append(list,'p','尚無移位建議 · No saved moves.');
+    draw();
+  }
+  window.addEventListener('movesupdated',overview);
   const drafts=new Map(), replyDrafts=new Map();
   const message = text => el('feedback').textContent=text;
   function svg(tag,attrs,parent=plan) {
@@ -26,9 +42,14 @@
       svg('line',{x1:ox,y1:oz,x2:p[0],y2:p[1],stroke:'#a85524','stroke-width':.075,'marker-end':'url(#arrow)'});
       svg('circle',{cx:p[0],cy:p[1],r:.15,fill:'none',stroke:'#a85524','stroke-width':.045});
     }
+    for(const [i,rows] of savedRows)if(i!==active)for(const row of rows){
+      const [x1,y1]=outlets[i],[x2,y2]=row.point;
+      svg('line',{x1,y1,x2,y2,stroke:'#a85524','stroke-width':.065,'marker-end':'url(#arrow)',opacity:.65});
+    }
+    if(newOutlet)svg('circle',{cx:newOutlet.point[0],cy:newOutlet.point[1],r:.17,fill:'#245c91',stroke:'white','stroke-width':.04});
     outlets.forEach(([cx,cy],i)=>svg('circle',{cx,cy,r:i===active?.15:.09,fill:i===active?'#a14213':'#29634f',stroke:'white','stroke-width':.025}));
     el('clearPin').hidden=!pin&&!picking;
-    el('mapHint').textContent=picking?'點選建議位置 · Tap the proposed location.':pin?'已選新位置 · Post to share this move.':'點選圓點查看插座 · Tap a dot to review an outlet.';
+    el('mapHint').textContent=adding?'點選靠牆位置 · Tap beside a wall.':picking?'點選建議位置 · Tap the proposed location.':pin?'已選新位置 · Post to share this move.':'點選圓點查看插座 · Tap a dot to review an outlet.';
   }
   function append(parent,tag,text,cls) {
     const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;parent.append(n);return n;
@@ -40,6 +61,9 @@
       const card=append(host,'article','');
       append(card,'small',(t.confirmed?'已確認 · Confirmed':'待討論 · Open')+' · '+new Date(t.time).toLocaleString());
       if(t.point) append(card,'p','建議移位 · Move ↗ ('+t.point.join(', ')+' m)');
+      if(t.point)append(card,'button','刪除移位 · Delete move').onclick=()=>{
+        if(confirm('刪除此移位建議及其回覆？ · Delete this move and its replies?'))submit({type:'delete',parent:t.id});
+      };
       if(t.note) append(card,'p',t.note);
       t.replies.forEach(r=>append(card,'p','↳ '+r.note,'reply'));
       const input=append(card,'textarea','');input.rows=1;input.maxLength=1200;input.placeholder='回覆 · Reply';input.setAttribute('aria-label',input.placeholder);
@@ -60,7 +84,7 @@
       threads=rows;updateOutletMoves(active,threads);render();message('');
     } catch {if(ticket===generation)message('無法讀取留言 · Could not load. Reopen to retry.')}
   }
-  function open(i) {keys={};if(!dialog.open)dialog.showModal();load(i)}
+  function open(i) {refreshMoves();keys={};if(!dialog.open)dialog.showModal();load(i)}
   async function submit(data) {
     if(busy)return;
     const payload={...data,id:crypto.randomUUID()};
@@ -84,12 +108,50 @@
   el('reviewOpen').onclick=()=>open(active);
   el('dismiss').onclick=()=>{if(!busy)dialog.close()};
   dialog.oncancel=e=>{if(busy)e.preventDefault()};
-  el('pick').onclick=()=>{if(!busy){picking=true;draw()}};
+  el('pick').onclick=()=>{if(!busy){adding=false;picking=true;draw()}};
   el('clearPin').onclick=()=>{if(!busy){pin=null;picking=false;draw()}};
   el('saveNote').onclick=()=>{if(note.value.trim()||pin)submit({type:'new',note:note.value.trim(),point:pin});else message('請留言或選擇位置 · Enter a comment or pick a location.')};
+  function resetAddition(){adding=false;newOutlet=null;el('saveNew').disabled=true;draw()}
+  el('addPanel').ontoggle=()=>{if(!el('addPanel').open)resetAddition()};
+  el('placeNew').onclick=()=>{if(savingOutlet)return;resetAddition();adding=true;picking=false;draw()};
+  el('saveNew').onclick=async()=>{
+    const height=el('addHeight').valueAsNumber/100;
+    if(!newOutlet||savingOutlet||busy)return;
+    if(!Number.isFinite(height)||height<.1||height>2.5){message('高度範圍 · Height must be 10–250 cm.');return}
+    savingOutlet=true;el('saveNew').disabled=true;
+    try{
+      let r;
+      for(let i=0;i<3;i++){
+        r=await fetch('/api/reviews?layout=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...newOutlet,height})});
+        if(r.status!==409)break;
+      }
+      if(!r.ok)throw Error();
+      const rows=await r.json(),i=rows.findIndex(row=>row.id===newOutlet.id);
+      applyLayout(rows);resetAddition();el('addPanel').open=false;await load(baseOutletCount+i);
+      message('已儲存新插座 · New outlet saved.');
+    }catch{message('無法儲存 · Could not save. Retry.');el('saveNew').disabled=false}
+    finally{savingOutlet=false}
+  };
   plan.onclick=e=>{
-    if(busy)return;
+    if(busy||savingOutlet)return;
     const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(plan.getScreenCTM().inverse());
+    if(adding){
+      let closest=null,distance=.8;
+      for(const [a,b,c,d,kind] of walls){
+        if(kind!=='wall')continue;
+        const vertical=a===c;
+        const px=Math.max(Math.min(a,c),Math.min(Math.max(a,c),pt.x));
+        const pz=Math.max(Math.min(b,d),Math.min(Math.max(b,d),pt.y));
+        const dist=Math.hypot(px-pt.x,pz-pt.y);
+        if(dist>=distance)continue;
+        const sign=vertical?(pt.x>=px?1:-1):(pt.y>=pz?1:-1);
+        const point=[px+(vertical?sign*.075:0),pz+(vertical?0:sign*.075)].map(n=>Math.round(n*1000)/1000);
+        if(!floors.some(([l,t,r,b])=>point[0]>=l&&point[0]<=r&&point[1]>=t&&point[1]<=b))continue;
+        closest={point,side:vertical?(sign>0?'E':'W'):(sign>0?'S':'N'),id:crypto.randomUUID()};distance=dist;
+      }
+      if(!closest){message('請點選實牆內側 · Tap closer to the room side of a solid wall.');return}
+      newOutlet=closest;adding=false;el('saveNew').disabled=false;message('確認藍點位置，再儲存 · Check the blue dot, then save.');draw();return;
+    }
     if(picking){
       const [px,pz]=[pt.x,pt.y].map(v=>Math.round(v*100)/100);
       if(!floors.some(([a,b,c,d])=>px>=a&&px<=c&&pz>=b&&pz<=d)){message('請點平面圖內 · Choose a point inside the plan.');return}

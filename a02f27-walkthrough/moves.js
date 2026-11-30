@@ -2,13 +2,17 @@
 const moveToggle = document.getElementById('showMoves');
 const moveCount = document.getElementById('moveCount');
 const proposals = new Map();
+const savedRows=new Map();
+const baseOutletCount=outlets.length;
 const revisions = new Map();
 const arrowBuffer = gl?.createBuffer();
 let arrowVertices = 0;
 function updateOutletMoves(index, rows) {
   revisions.set(index,(revisions.get(index)||0)+1);
+  savedRows.set(index,rows.filter(row=>row.point));
   proposals.set(index,rows.filter(row=>row.point).map(row=>row.point));
   buildMoveScene();
+  window.dispatchEvent(new Event("movesupdated"));
 }
 function buildMoveScene() {
   const mesh=[];
@@ -65,18 +69,33 @@ function drawMoveMap(context){
   }
   context.restore();
 }
+function applyLayout(rows){
+  if(rows.length<=outlets.length-baseOutletCount)return;
+  for(const row of rows.slice(outlets.length-baseOutletCount)){
+    const outlet=[...row.point,row.side,row.height];
+    const index=outlets.push(outlet)-1;
+    plate(outlet);addOutletSign(outlet,index);
+  }
+  if(gl)for(const [key,data] of [['a',pos],['c',colors]]){
+    gl.bindBuffer(gl.ARRAY_BUFFER,sceneBuffers[key]);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+  }
+  window.dispatchEvent(new Event('layoutupdated'));
+}
 let loadingMoves=false;
 async function refreshMoves(){
   if(loadingMoves)return;
   loadingMoves=true;
   const previous=new Map(revisions);
   try {
-    const response=await fetch('/api/reviews?moves=1',{cache:'no-store'});
+    const [response,layout]=await Promise.all(['/api/reviews?moves=1','/api/reviews?layout=1'].map(url=>fetch(url,{cache:'no-store'})));
+    if(!layout.ok)throw Error();
+    applyLayout(await layout.json());
     if(!response.ok)throw Error();
     const groups=outlets.map(()=>[]);
-    for(const {outlet,point} of await response.json())groups[outlet-1]?.push(point);
-    groups.forEach((points,i)=>{if(previous.get(i)===revisions.get(i))proposals.set(i,points)});
-    buildMoveScene();
+    for(const row of await response.json())groups[row.outlet-1]?.push(row);
+    groups.forEach((points,i)=>{if(previous.get(i)===revisions.get(i)){savedRows.set(i,points);proposals.set(i,points.map(row=>row.point))}});
+    buildMoveScene();window.dispatchEvent(new Event('movesupdated'));
   } catch {moveCount.textContent='(載入失敗 · Reload)'}
   finally{loadingMoves=false}
 }
