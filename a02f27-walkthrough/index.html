@@ -126,7 +126,7 @@ document.querySelector('#export').onclick=()=>{let bin=new Float32Array([...pos,
 <details id="savedMoves" open><summary>已儲存的建議 · Saved suggestions <span id="savedCount"></span></summary><div id="savedList">讀取中 · Loading…</div></details>
 <div class="reviewGrid"><section><label for="outletChoice">選擇插座 · Select outlet</label><select id="outletChoice"></select>
 <svg id="plan" viewBox="-.5 -.5 13.6 11" aria-label="Outlet floor plan 平面圖"></svg>
-<p id="mapHint"></p><button id="pick">建議移位 · Suggest a move</button> <button id="clearPin" hidden>取消移位 · Clear pin</button>
-<details id="addPanel"><summary>新增插座 · Add outlet</summary><p>點選牆邊的室內側 · Tap the room side of a wall.</p><label>高度 · Height (cm) <input id="addHeight" type="number" min="10" max="250" value="30"></label><button id="placeNew">選擇位置 · Pick location</button> <button id="saveNew" disabled>儲存新插座 · Save outlet</button></details></section><section><label for="newNote">留言 · Comment</label><textarea id="newNote" maxlength="1200" rows="3"></textarea>
-<button class="primary" id="saveNote">送出 · Post</button><p role="status" id="feedback"></p><div id="threads"></div></section></div>
+<p id="mapHint"></p><button id="pick">建議移位 · Suggest a move</button> <button class="primary" id="saveMove" hidden>儲存移位 · Save move</button> <button id="clearPin" hidden>取消移位 · Clear pin</button>
+<details id="addPanel"><summary>新增插座 · Add outlet</summary><p>點選牆邊的室內側 · Tap the room side of a wall.</p><label>高度 · Height (cm) <input id="addHeight" type="number" min="10" max="250" value="30"></label><button id="placeNew">選擇位置 · Pick location</button> <button class="primary" id="saveNew" disabled>儲存新插座 · Save outlet</button></details></section><section><label for="newNote">留言 · Comment</label><textarea id="newNote" maxlength="1200" rows="3"></textarea>
+<button class="primary" id="saveNote">儲存留言 · Save comment</button><p role="status" id="feedback"></p><div id="threads"></div></section></div>
 </dialog><script src="moves.js"></script><script src="review.js"></script></html>

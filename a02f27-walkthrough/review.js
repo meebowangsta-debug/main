@@ -62,7 +62,12 @@
     if(newOutlet)svg('circle',{cx:newOutlet.point[0],cy:newOutlet.point[1],r:.17,fill:'#245c91',stroke:'white','stroke-width':.04});
     outlets.forEach(([cx,cy],i)=>svg('circle',{cx,cy,r:i===active?.15:.09,fill:i===active?'#a14213':'#29634f',stroke:'white','stroke-width':.025}));
     el('clearPin').hidden=!pin&&!picking;
-    el('mapHint').textContent=adding?'點選靠牆位置 · Tap beside a wall.':picking?'點選建議位置 · Tap the proposed location.':pin?'已選新位置 · Post to share this move.':'點選圓點查看插座 · Tap a dot to review an outlet.';
+    const moveMode=Boolean(pin||picking);
+    el('saveMove').hidden=!moveMode;
+    el('saveMove').disabled=!pin||picking||busy;
+    el('saveNote').hidden=moveMode;
+    document.querySelector('label[for="newNote"]').textContent=moveMode?'備註（選填） · Optional note':'留言 · Comment';
+    el('mapHint').textContent=adding?'點選靠牆位置 · Tap beside a wall.':picking?'點選建議位置 · Tap the proposed location.':pin?'確認箭頭後按「儲存移位」 · Check the arrow, then choose Save move.':'點選圓點查看插座 · Tap a dot to review an outlet.';
   }
   function append(parent,tag,text,cls) {
     const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;parent.append(n);return n;
@@ -101,7 +106,7 @@
   async function submit(data) {
     if(busy)return;
     const payload={...data,id:crypto.randomUUID()};
-    busy=true;++generation;select.disabled=true;el('saveNote').disabled=true;message('儲存中 · Saving…');
+    busy=true;++generation;select.disabled=true;el('saveNote').disabled=true;el('saveMove').disabled=true;message('儲存中 · Saving…');
     try {
       let response;
       for(let i=0;i<3;i++) {
@@ -115,7 +120,7 @@
       if(data.type==='reply')replyDrafts.delete(data.parent);
       render();message('已儲存 · Saved');
     } catch {message('儲存未確認 · Save unconfirmed. Reopen to check before retrying.')}
-    finally {busy=false;select.disabled=false;el('saveNote').disabled=false}
+    finally {busy=false;select.disabled=false;el('saveNote').disabled=false;draw()}
   }
   select.onchange=()=>load(+select.value);
   el('reviewOpen').onclick=()=>open(active);
@@ -123,7 +128,8 @@
   dialog.oncancel=e=>{if(busy)e.preventDefault()};
   el('pick').onclick=()=>{if(!busy){adding=false;picking=true;draw()}};
   el('clearPin').onclick=()=>{if(!busy){pin=null;picking=false;draw()}};
-  el('saveNote').onclick=()=>{if(note.value.trim()||pin)submit({type:'new',note:note.value.trim(),point:pin});else message('請留言或選擇位置 · Enter a comment or pick a location.')};
+  el('saveMove').onclick=()=>{if(pin&&!picking)submit({type:'new',note:note.value.trim(),point:pin})};
+  el('saveNote').onclick=()=>{if(note.value.trim())submit({type:'new',note:note.value.trim()});else message('請輸入留言 · Enter a comment.')};
   async function deleteAddition(row,i){
     if(savingOutlet||busy||!confirm('刪除新增插座 #'+(i+1)+' 及其相關建議？ · Remove this added outlet and its associated suggestions?'))return;
     savingOutlet=true;
