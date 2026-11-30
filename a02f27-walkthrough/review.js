@@ -1,0 +1,130 @@
+(() => {
+  const el = id => document.getElementById(id);
+  const dialog = el('review'), plan = el('plan'), select = el('outletChoice'), note = el('newNote');
+  const words = {'Power outlet':'一般插座','Fridge · emergency':'冰箱緊急電源','Bidet seat':'免治馬桶','Vanity':'洗手台','Washer':'洗衣機','Water heater · emergency':'熱水器緊急電源','Oven':'烤箱','Range hood':'抽油煙機','Countertop':'檯面','Water purifier':'淨水器','Dishwasher':'洗碗機','Balcony':'陽台'};
+  outlets.forEach((o,i) => {
+    const name = o[4] || 'Power outlet';
+    select.add(new Option('#'+String(i+1).padStart(2,'0')+' · '+words[name]+' / '+name,i));
+  });
+  let active=0, threads=[], pin=null, picking=false, busy=false, generation=0;
+  const drafts=new Map(), replyDrafts=new Map();
+  const message = text => el('feedback').textContent=text;
+  function svg(tag,attrs,parent=plan) {
+    const n=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [key,value] of Object.entries(attrs)) n.setAttribute(key,value);
+    parent.append(n);
+    return n;
+  }
+  function draw() {
+    plan.replaceChildren();
+    const marker=svg('marker',{id:'arrow',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:4,markerHeight:4,orient:'auto'});
+    svg('path',{d:'M0 0 L10 5 L0 10Z',fill:'#a85524'},marker);
+    floors.forEach(([a,b,c,d])=>svg('rect',{x:a,y:b,width:c-a,height:d-b,fill:'#fffdf7'}));
+    walls.filter(w=>w[4]!=='door').forEach(([x1,y1,x2,y2,k])=>svg('line',{x1,y1,x2,y2,stroke:k==='window'?'#7fa9aa':'#6c786c','stroke-width':.09}));
+    const [ox,oz]=outlets[active];
+    for(const p of [...threads.map(t=>t.point).filter(Boolean),...(pin?[pin]:[])]) {
+      svg('line',{x1:ox,y1:oz,x2:p[0],y2:p[1],stroke:'#a85524','stroke-width':.075,'marker-end':'url(#arrow)'});
+      svg('circle',{cx:p[0],cy:p[1],r:.15,fill:'none',stroke:'#a85524','stroke-width':.045});
+    }
+    outlets.forEach(([cx,cy],i)=>svg('circle',{cx,cy,r:i===active?.15:.09,fill:i===active?'#a14213':'#29634f',stroke:'white','stroke-width':.025}));
+    el('clearPin').hidden=!pin&&!picking;
+    el('mapHint').textContent=picking?'點選建議位置 · Tap the proposed location.':pin?'已選新位置 · Post to share this move.':'點選圓點查看插座 · Tap a dot to review an outlet.';
+  }
+  function append(parent,tag,text,cls) {
+    const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;parent.append(n);return n;
+  }
+  function render() {
+    const host=el('threads');host.replaceChildren();
+    if(!threads.length) append(host,'p','尚無留言 · No comments yet.');
+    for(const t of [...threads].reverse()) {
+      const card=append(host,'article','');
+      append(card,'small',(t.confirmed?'已確認 · Confirmed':'待討論 · Open')+' · '+new Date(t.time).toLocaleString());
+      if(t.point) append(card,'p','建議移位 · Move ↗ ('+t.point.join(', ')+' m)');
+      if(t.note) append(card,'p',t.note);
+      t.replies.forEach(r=>append(card,'p','↳ '+r.note,'reply'));
+      const input=append(card,'textarea','');input.rows=1;input.maxLength=1200;input.placeholder='回覆 · Reply';input.setAttribute('aria-label',input.placeholder);
+      input.value=replyDrafts.get(t.id)||'';input.oninput=()=>replyDrafts.set(t.id,input.value);
+      append(card,'button','回覆 · Reply').onclick=()=>{if(input.value.trim()) submit({type:'reply',parent:t.id,note:input.value.trim()})};
+      if(!t.confirmed) append(card,'button','確認 · Confirm').onclick=()=>submit({type:'confirm',parent:t.id});
+    }
+    draw();
+  }
+  const url=()=>'/api/reviews?outlet='+(active+1);
+  async function load(index) {
+    drafts.set(active,{note:note.value,pin});active=index;select.value=index;
+    const saved=drafts.get(index);note.value=saved?.note||'';pin=saved?.pin||null;picking=false;
+    const ticket=++generation;threads=[];el('threads').replaceChildren();draw();message('讀取中 · Loading…');
+    try {
+      const r=await fetch(url(),{cache:'no-store'});if(!r.ok)throw Error();
+      const rows=await r.json();if(ticket!==generation)return;
+      threads=rows;render();message('');
+    } catch {if(ticket===generation)message('無法讀取留言 · Could not load. Reopen to retry.')}
+  }
+  function open(i) {keys={};if(!dialog.open)dialog.showModal();load(i)}
+  async function submit(data) {
+    if(busy)return;
+    const payload={...data,id:crypto.randomUUID()};
+    busy=true;++generation;select.disabled=true;el('saveNote').disabled=true;message('儲存中 · Saving…');
+    try {
+      let response;
+      for(let i=0;i<3;i++) {
+        response=await fetch(url(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+        if(response.status!==409)break;
+      }
+      if(!response.ok)throw Error();
+      threads=await response.json();
+      if(data.type==='new'){pin=null;note.value='';picking=false}
+      if(data.type==='reply')replyDrafts.delete(data.parent);
+      render();message('已儲存 · Saved');
+    } catch {message('儲存未確認 · Save unconfirmed. Reopen to check before retrying.')}
+    finally {busy=false;select.disabled=false;el('saveNote').disabled=false}
+  }
+  select.onchange=()=>load(+select.value);
+  el('reviewOpen').onclick=()=>open(active);
+  el('dismiss').onclick=()=>{if(!busy)dialog.close()};
+  dialog.oncancel=e=>{if(busy)e.preventDefault()};
+  el('pick').onclick=()=>{if(!busy){picking=true;draw()}};
+  el('clearPin').onclick=()=>{if(!busy){pin=null;picking=false;draw()}};
+  el('saveNote').onclick=()=>{if(note.value.trim()||pin)submit({type:'new',note:note.value.trim(),point:pin});else message('請留言或選擇位置 · Enter a comment or pick a location.')};
+  plan.onclick=e=>{
+    if(busy)return;
+    const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(plan.getScreenCTM().inverse());
+    if(picking){
+      const [px,pz]=[pt.x,pt.y].map(v=>Math.round(v*100)/100);
+      if(!floors.some(([a,b,c,d])=>px>=a&&px<=c&&pz>=b&&pz<=d)){message('請點平面圖內 · Choose a point inside the plan.');return}
+      pin=[px,pz];picking=false;message('');draw();
+    } else {
+      let nearest=-1,dist=.32;
+      outlets.forEach(([a,b],i)=>{const d=Math.hypot(a-pt.x,b-pt.y);if(d<dist){nearest=i;dist=d}});
+      if(nearest>=0)load(nearest);
+    }
+  };
+  // Cast through the tapped pixel using the same lens and rotation as the walkthrough.
+  let down;
+  view.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
+  view.addEventListener('pointerup',e=>{
+    if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;
+    const r=view.getBoundingClientRect(),u=(2*(e.clientX-r.left)/r.width-1)*r.width/r.height/1.45;
+    const v=(1-2*(e.clientY-r.top)/r.height)/1.45;
+    const forward=Math.cos(pitch)-v*Math.sin(pitch),dy=Math.sin(pitch)+v*Math.cos(pitch);
+    const dx=u*Math.cos(yaw)+forward*Math.sin(yaw),dz=u*Math.sin(yaw)-forward*Math.cos(yaw);
+    let hit=-1,best=Infinity;
+    outlets.forEach(([a,b,side,h],i)=>{
+      const nx=({E:1,W:-1})[side]||0,nz=({S:1,N:-1})[side]||0;
+      const angle=dx*nx+dz*nz;if(angle>=-.001)return;
+      const t=((a-x)*nx+(b-z)*nz+.035)/angle;
+      if(t<=0||t>=best)return;
+      const px=x+t*dx,pz=z+t*dz,py=1.56+t*dy;
+      const blocked=walls.some(([ax,az,bx,bz,k])=>{
+        if(k==='door')return false;
+        const vertical=ax===bx, d=vertical?dx:dz;if(Math.abs(d)<.00001)return false;
+        const q=(vertical?ax-x:az-z)/d;if(q<=0||q>=t-.10)return false;
+        const at=vertical?z+q*dz:x+q*dx;
+        return at>=Math.min(vertical?az:ax,vertical?bz:bx)&&at<=Math.max(vertical?az:ax,vertical?bz:bx);
+      });
+      const offset=[8,13,24].includes(i)?.17:0;
+      if(!blocked&&Math.abs((px-a)*nz-(pz-b)*nx)<.30&&py>h-.11&&py<h+.30+offset){hit=i;best=t}
+    });
+    if(hit>=0)open(hit);
+  });
+})();

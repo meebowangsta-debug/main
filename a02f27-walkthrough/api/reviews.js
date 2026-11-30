@@ -1,0 +1,48 @@
+import { get, put } from '@vercel/blob';
+
+const storage = { access: 'private', storeId: 'store_1qpPiiWNQP7wNotH' };
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+function validPoint(p) {
+  if (!Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite)) return false;
+  const [x,z] = p;
+  return [[1.45,7.48,2.45,8.45],[2.45,0,10.9,10],[.1,0,2.45,7.48],[10.9,4.5,12.6,8.58]]
+    .some(([a,b,c,d]) => x >= a && x <= c && z >= b && z <= d);
+}
+export default async function handler(req,res) {
+  res.setHeader('Cache-Control','no-store');
+  const outlet = req.query.outlet;
+  if (typeof outlet !== 'string' || !/^(?:[1-9]|1\d|2[0-7])$/.test(outlet)) return res.status(400).end();
+  const path = 'reviews/v1/outlet-' + outlet + '.json';
+  if (!['GET','POST'].includes(req.method)) return res.status(405).end();
+  try {
+    const current = await get(path,{...storage,useCache:false});
+    const threads = current ? await new Response(current.stream).json() : [];
+    if (req.method === 'GET') return res.json(threads);
+    if (!req.headers['content-type']?.startsWith('application/json')) return res.status(415).end();
+    const {id,type,parent,note='',point=null} = req.body || {};
+    if (!uuid.test(id) || !['new','reply','confirm'].includes(type) || typeof note !== 'string' ||
+        note.length > 1200 || (point !== null && !validPoint(point)) ||
+        (type !== 'confirm' && !note.trim() && !(type === 'new' && point))) return res.status(400).end();
+    if (threads.some(t=>t.id===id || t.replies.some(r=>r.id===id))) return res.json(threads);
+    const entry={id,note:note.trim(),time:new Date().toISOString()};
+    if (type==='new') {
+      if (threads.length>=150) return res.status(429).end();
+      threads.push({...entry,point,confirmed:false,replies:[]});
+    } else {
+      const thread=threads.find(t=>t.id===parent);
+      if (!thread) return res.status(404).end();
+      if (type==='confirm') thread.confirmed=true;
+      else {
+        if (thread.replies.length>=100) return res.status(429).end();
+        thread.replies.push(entry);
+      }
+    }
+    await put(path,JSON.stringify(threads),{...storage,contentType:'application/json',allowOverwrite:!!current,
+      ...(current ? {ifMatch:current.blob.etag} : {})});
+    return res.json(threads);
+  } catch (err) {
+    if (/precondition|already exists/i.test(err.name+' '+err.message)) return res.status(409).end();
+    console.error('Review storage',err.name,err.message);
+    return res.status(503).json({error:'Storage unavailable'});
+  }
+}
