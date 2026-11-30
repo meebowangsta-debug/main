@@ -57,7 +57,7 @@
     try {
       const r=await fetch(url(),{cache:'no-store'});if(!r.ok)throw Error();
       const rows=await r.json();if(ticket!==generation)return;
-      threads=rows;render();message('');
+      threads=rows;updateOutletMoves(active,threads);render();message('');
     } catch {if(ticket===generation)message('無法讀取留言 · Could not load. Reopen to retry.')}
   }
   function open(i) {keys={};if(!dialog.open)dialog.showModal();load(i)}
@@ -73,6 +73,7 @@
       }
       if(!response.ok)throw Error();
       threads=await response.json();
+      updateOutletMoves(active,threads);
       if(data.type==='new'){pin=null;note.value='';picking=false}
       if(data.type==='reply')replyDrafts.delete(data.parent);
       render();message('已儲存 · Saved');

@@ -1,4 +1,4 @@
-import { get, put } from '@vercel/blob';
+import { get, list, put } from '@vercel/blob';
 
 const storage = { access: 'private', storeId: 'store_1qpPiiWNQP7wNotH' };
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -10,6 +10,22 @@ function validPoint(p) {
 }
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','no-store');
+  if (req.method === 'GET' && req.query.moves === '1') {
+    try {
+      const { blobs } = await list({ ...storage, prefix: 'reviews/v1/outlet-', limit: 100 });
+      const groups = await Promise.all(blobs.map(async ({pathname}) => {
+        const match = /^reviews\/v1\/outlet-(\d+)\.json$/.exec(pathname);
+        if (!match) return [];
+        const file = await get(pathname, {...storage, useCache:false});
+        const rows = file ? await new Response(file.stream).json() : [];
+        return rows.filter(row => validPoint(row.point)).map(row => ({outlet:Number(match[1]), point:row.point}));
+      }));
+      return res.json(groups.flat());
+    } catch (error) {
+      console.error('Load outlet moves',error.name);
+      return res.status(503).end();
+    }
+  }
   const outlet = req.query.outlet;
   if (typeof outlet !== 'string' || !/^(?:[1-9]|1\d|2[0-7])$/.test(outlet)) return res.status(400).end();
   const path = 'reviews/v1/outlet-' + outlet + '.json';
