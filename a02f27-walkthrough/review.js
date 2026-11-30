@@ -2,24 +2,37 @@
   const el = id => document.getElementById(id);
   const dialog = el('review'), plan = el('plan'), select = el('outletChoice'), note = el('newNote');
   const words = {'Power outlet':'一般插座','Fridge · emergency':'冰箱緊急電源','Bidet seat':'免治馬桶','Vanity':'洗手台','Washer':'洗衣機','Water heater · emergency':'熱水器緊急電源','Oven':'烤箱','Range hood':'抽油煙機','Countertop':'檯面','Water purifier':'淨水器','Dishwasher':'洗碗機','Balcony':'陽台'};
-  function syncChoices(){outlets.slice(select.options.length).forEach((o,j) => {
-    const i=select.options.length;
-    const name = o[4] || 'Power outlet';
-    select.add(new Option('#'+String(i+1).padStart(2,'0')+' · '+words[name]+' / '+name,i));
-  })}
-  syncChoices();window.addEventListener('layoutupdated',syncChoices);
+  function syncChoices(){
+    select.replaceChildren();
+    outlets.forEach((o,i)=>{
+      const name=o[4]||'Power outlet';
+      const prefix=i>=baseOutletCount?'+ 新增 / New ':'';
+      select.add(new Option(prefix+'#'+String(i+1).padStart(2,'0')+' · '+words[name]+' / '+name,i));
+    });
+    if(!outlets[active])load(0);
+    select.value=active;
+    overview();
+  }
   let active=0, threads=[], pin=null, picking=false, busy=false, generation=0;
   let adding=false,newOutlet=null,savingOutlet=false;
   function overview(){
     const list=el('savedList');list.replaceChildren();
     let count=0;
+    addedLayout.forEach((row,slot)=>{
+      if(row.deleted)return;
+      const i=baseOutletCount+slot,group=append(list,'div','','addedSuggestion');
+      const b=append(group,'button','+ 新增插座 · New outlet #'+(i+1)+' · '+Math.round(row.height*100)+' cm');
+      b.onclick=()=>{if(!busy&&!savingOutlet)load(i)};
+      append(group,'button','刪除 · Delete #'+(i+1)).onclick=()=>deleteAddition(row,i);
+      count++;
+    });
     for(const [i,rows] of savedRows)for(const row of rows){
       const b=append(list,'button','#'+(i+1)+' ↗ '+row.point.join(', ')+' m · '+(row.confirmed?'已確認 Confirmed':'待討論 Open')+(row.note?' · '+row.note:''));
       b.onclick=()=>{if(!busy&&!savingOutlet)load(i)};
       count++;
     }
     el('savedCount').textContent='('+count+')';
-    if(!count)append(list,'p','尚無移位建議 · No saved moves.');
+    if(!count)append(list,'p','尚無建議 · No saved suggestions.');
     draw();
   }
   window.addEventListener('movesupdated',overview);
@@ -111,6 +124,21 @@
   el('pick').onclick=()=>{if(!busy){adding=false;picking=true;draw()}};
   el('clearPin').onclick=()=>{if(!busy){pin=null;picking=false;draw()}};
   el('saveNote').onclick=()=>{if(note.value.trim()||pin)submit({type:'new',note:note.value.trim(),point:pin});else message('請留言或選擇位置 · Enter a comment or pick a location.')};
+  async function deleteAddition(row,i){
+    if(savingOutlet||busy||!confirm('刪除新增插座 #'+(i+1)+' 及其相關建議？ · Remove this added outlet and its associated suggestions?'))return;
+    savingOutlet=true;
+    try{
+      let response;
+      for(let attempt=0;attempt<3;attempt++){
+        response=await fetch('/api/reviews?layout=1',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:row.id})});
+        if(response.status!==409)break;
+      }
+      if(!response.ok)throw Error();
+      applyLayout(await response.json());
+      message('已刪除新增插座 · Added outlet removed.');
+    }catch{message('刪除失敗 · Could not remove outlet. Try again.')}
+    finally{savingOutlet=false}
+  }
   function resetAddition(){adding=false;newOutlet=null;el('saveNew').disabled=true;draw()}
   el('addPanel').ontoggle=()=>{if(!el('addPanel').open)resetAddition()};
   el('placeNew').onclick=()=>{if(savingOutlet)return;resetAddition();adding=true;picking=false;draw()};
@@ -190,4 +218,5 @@
     });
     if(hit>=0)open(hit);
   });
+  syncChoices();window.addEventListener('layoutupdated',syncChoices);
 })();

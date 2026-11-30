@@ -4,10 +4,13 @@ const moveCount = document.getElementById('moveCount');
 const proposals = new Map();
 const savedRows=new Map();
 const baseOutletCount=outlets.length;
+const baseMeshLength=pos.length;
+let addedLayout=[];
 const revisions = new Map();
 const arrowBuffer = gl?.createBuffer();
 let arrowVertices = 0;
 function updateOutletMoves(index, rows) {
+  if(!outlets[index])return;
   revisions.set(index,(revisions.get(index)||0)+1);
   savedRows.set(index,rows.filter(row=>row.point));
   proposals.set(index,rows.filter(row=>row.point).map(row=>row.point));
@@ -70,12 +73,34 @@ function drawMoveMap(context){
   context.restore();
 }
 function applyLayout(rows){
-  if(rows.length<=outlets.length-baseOutletCount)return;
-  for(const row of rows.slice(outlets.length-baseOutletCount)){
+  // Slots are permanent review IDs. An older refresh cannot resurrect a deleted slot.
+  const merged=addedLayout.slice();
+  rows.forEach((row,i)=>{if(!merged[i]?.deleted)merged[i]=row});
+  if(JSON.stringify(merged)===JSON.stringify(addedLayout))return;
+  addedLayout=merged;
+  pos.length=colors.length=baseMeshLength;
+  outlets.length=baseOutletCount;
+  merged.forEach((row,slot)=>{
+    const index=baseOutletCount+slot;
+    if(row.deleted){
+      savedRows.delete(index);proposals.delete(index);
+      return;
+    }
     const outlet=[...row.point,row.side,row.height];
-    const index=outlets.push(outlet)-1;
+    outlets[index]=outlet;
     plate(outlet);addOutletSign(outlet,index);
-  }
+    // A cream plus on a dark teal plaque, just above the bilingual outlet label.
+    const [x,z,side,height]=outlet;
+    const nx=({E:1,W:-1})[side]||0,nz=({S:1,N:-1})[side]||0;
+    function plaque(width,h,depth,offset,color){
+      box(x+nx*offset-(nx?depth:width)/2,height+.42-h/2,
+          z+nz*offset-(nz?depth:width)/2,nx?depth:width,h,nz?depth:width,color);
+    }
+    plaque(.23,.23,.018,.04,'#126b61');
+    plaque(.145,.038,.010,.056,'#fff5d3');
+    plaque(.038,.145,.012,.057,'#fff5d3');
+  });
+  buildMoveScene();
   if(gl)for(const [key,data] of [['a',pos],['c',colors]]){
     gl.bindBuffer(gl.ARRAY_BUFFER,sceneBuffers[key]);
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);

@@ -16,6 +16,17 @@ export default async function handler(req,res) {
       const file=await get(path,{...storage,useCache:false});
       const rows=file?await new Response(file.stream).json():[];
       if(req.method==='GET')return res.json(rows);
+      if(req.method==='DELETE'){
+        const id=req.body?.id;
+        if(!uuid.test(id))return res.status(400).end();
+        const row=rows.find(row=>row.id===id);
+        if(!row)return res.status(404).end();
+        if(!row.deleted){
+          row.deleted=true;
+          await put(path,JSON.stringify(rows),{...storage,contentType:'application/json',allowOverwrite:true,ifMatch:file.blob.etag});
+        }
+        return res.json(rows);
+      }
       if(req.method!=='POST')return res.status(405).end();
       const {id,point,side,height}=req.body||{};
       if(!uuid.test(id)||!validPoint(point)||!['E','W','N','S'].includes(side)||
@@ -32,10 +43,12 @@ export default async function handler(req,res) {
   }
   if (req.method === 'GET' && req.query.moves === '1') {
     try {
+      const layout=await get('reviews/v1/added-outlets.json',{...storage,useCache:false});
+      const added=layout?await new Response(layout.stream).json():[];
       const { blobs } = await list({ ...storage, prefix: 'reviews/v1/outlet-', limit: 100 });
       const groups = await Promise.all(blobs.map(async ({pathname}) => {
         const match = /^reviews\/v1\/outlet-(\d+)\.json$/.exec(pathname);
-        if (!match) return [];
+        if (!match || (Number(match[1])>27 && (!added[Number(match[1])-28] || added[Number(match[1])-28].deleted))) return [];
         const file = await get(pathname, {...storage, useCache:false});
         const rows = file ? await new Response(file.stream).json() : [];
         return rows.filter(row => validPoint(row.point)).map(row => ({outlet:Number(match[1]), point:row.point,id:row.id,note:row.note,confirmed:row.confirmed}));
@@ -51,6 +64,11 @@ export default async function handler(req,res) {
   const path = 'reviews/v1/outlet-' + outlet + '.json';
   if (!['GET','POST'].includes(req.method)) return res.status(405).end();
   try {
+    if(Number(outlet)>27){
+      const layout=await get('reviews/v1/added-outlets.json',{...storage,useCache:false});
+      const row=layout && (await new Response(layout.stream).json())[Number(outlet)-28];
+      if(!row||row.deleted)return res.status(404).end();
+    }
     const current = await get(path,{...storage,useCache:false});
     const threads = current ? await new Response(current.stream).json() : [];
     if (req.method === 'GET') return res.json(threads);
